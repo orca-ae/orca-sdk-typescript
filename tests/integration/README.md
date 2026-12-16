@@ -27,19 +27,10 @@ credential is only meaningful for the deployment that issued it.
 | `ORCA_TEST_API_KEY`  | Yes      | API key for the deployment under test.                       |
 | `ORCA_TEST_BASE_URL` | Yes      | Host root of the deployment under test.                      |
 
-## How CI runs them
+## Public CI
 
-* **Nightly (06:00 UTC)** — the `integration` workflow runs on a cron schedule
-  against `main`.
-* **On push to `main`** — the workflow also runs automatically.
-* **Label-gated PRs** — add the `run-integration` label to a pull request to
-  trigger the integration workflow for that branch.
-
-The `ORCA_TEST_API_KEY` and `ORCA_TEST_BASE_URL` secrets are configured in the
-GitHub repository settings and are **never** committed to the repository. When
-both are absent (for example on pull requests from forks), the workflow skips
-instead of failing; when only one is set, it fails. The workflow also masks the
-deployment's host in the run logs.
+Run these tests separately on a trusted deployment. Pull requests and pushes
+to `main` run the unit suite without live API credentials.
 
 ## Cleanup expectations
 
