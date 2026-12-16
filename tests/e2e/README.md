@@ -1,10 +1,10 @@
 # End-to-end tests
 
 These tests exercise the built SDK directly against a Helm-installed Managed
-Agents stack with a workspace API key, using `e2e-managed-agents.yml`. The
+Agents stack with a workspace API key. The
 proprietary hosted provider topology is not part of this repository's E2E suite.
 
-The workflow resolves the paired Managed Agents Registry and Harness release
+Resolve the paired Managed Agents Registry and Harness release
 configured in `dependencies.env` to platform-specific digests. Their shared OCI
 source revision selects the matching Helm chart and deterministic Anthropic/MCP
 fixture. The chart-pinned AI Gateway version remains independent.
@@ -31,15 +31,8 @@ Model Price retrieval. Missing extension groups fail the suite.
 
 Session cleanup uses `POST /v1/sessions/{id}/archive` and checks `archived_at`.
 
-The workflow uses the configured source and image access settings. It runs on pushes to
-`main`, nightly schedules, and manual dispatches selecting `main` in the canonical repository.
-Each run checks out its triggering commit SHA on a fresh GitHub-hosted runner without package
-cache reuse. Missing source configuration explicitly skips the job.
-
-Pull requests retain lint, unit tests and builds. Full-stack E2E runs after merge.
-Repository administration and access configuration are managed separately.
-
-The workflow uploads no artifacts, because GitHub does not mask those.
+Run full-stack tests separately on a trusted deployment. Pull requests run lint,
+unit tests and builds without deployment credentials.
 
 To run the SDK scenarios against an already reachable deployment:
 

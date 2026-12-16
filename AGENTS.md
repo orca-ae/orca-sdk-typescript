@@ -75,7 +75,7 @@ Branding rule: this SDK does not reference any upstream vendor (codename, compan
 - Attribution files (`NOTICE`, `LICENSE`) name the projects that code was adapted from. Attribution always wins over this rule.
 - Vendored specs stay byte-identical to their upstream artifacts.
 - Wire values the API defines, such as enum values, header names and model identifiers, are spelled the way the API spells them.
-- AI tooling files (`CLAUDE.md`, `.claude/`, the Claude workflows) and `Assisted-by:` trailers name the tool they concern.
+- AI tooling files (`CLAUDE.md`, `.claude/`) and `Assisted-by:` trailers name the tool they concern.
 
 ## 2. Project layout
 
@@ -115,7 +115,7 @@ src/
 tests/
   api-resources/  # Mocked unit tests, mirrors src/resources/ tree
   integration/    # Live-API tests; gated by ORCA_TEST_BASE_URL + ORCA_TEST_API_KEY presence
-  e2e/            # kind/Helm end-to-end suite and harness scripts (secret-gated workflows)
+  e2e/            # kind/Helm end-to-end suite and harness scripts
   scripts/        # Tests for scripts/utils and the .github YAML
   core/, internal/, lib/  # Tests for the corresponding src/ folders
 
@@ -274,7 +274,7 @@ File-typed fields use the `Uploadable` type. Callers can pass a `File`, a `Blob`
 - Unit tests live under `tests/api-resources/<resource>/<method>.test.ts` (or grouped per file). They use `nock` to stub HTTP and assert path, headers, body, and query.
 - Every method that takes `RequestOptions` must have one test exercising request-options pass-through (custom header propagation is the canonical assertion).
 - Integration tests live under `tests/integration/<resource>.int.test.ts`. Set both `ORCA_TEST_BASE_URL` and `ORCA_TEST_API_KEY` to run them, or neither to skip them; `tests/integration/setup.ts` fails the suite when only one is set.
-- End-to-end tests live under `tests/e2e/`: `sdk.test.cjs` runs the built SDK (`dist/`) directly against a kind/Helm deployment of the engine with a workspace API key (see `tests/e2e/README.md`). The proprietary hosted provider topology is excluded. The credential-bearing workflow runs only on canonical-repository main pushes, schedules and main-only manual dispatches, and skips when its source-access secret is missing. Pull requests retain secretless lint, unit tests and builds but not full-stack E2E. It uploads no artifacts because GitHub doesn't mask those. See CONTRIBUTING.md's CI configuration section for the secret.
+- End-to-end tests live under `tests/e2e/`: `sdk.test.cjs` runs the built SDK (`dist/`) directly against a kind/Helm deployment of the engine with a workspace API key (see `tests/e2e/README.md`). The proprietary hosted provider topology is excluded. Run live tests separately on a trusted deployment. CI runs lint, unit tests and builds without deployment credentials.
 - Smoke tests under `tests/smoke.test.ts` validate that the public surface (every property mounted on the `Orca` client) is reachable. Add to it when you add a new resource.
 
 ## 15. Unsupported cloud operation

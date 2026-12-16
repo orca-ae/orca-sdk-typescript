@@ -68,36 +68,13 @@ other fails. See [tests/integration/README.md](tests/integration/README.md).
 
 End-to-end tests stand up the engine in a kind cluster with Helm and run the built SDK directly
 against it. They need `yarn build` first and access to the engine's source revision for its Helm
-chart; see [tests/e2e/README.md](tests/e2e/README.md). CI runs them nightly, on pushes to `main`, and on manual dispatches selecting `main`.
-Full-stack E2E does not run before merge; all pull requests retain the secretless lint, unit-test,
-and build jobs in `ci.yml`.
+chart; see [tests/e2e/README.md](tests/e2e/README.md).
 
 ## CI configuration
 
-Test workflows that talk to something outside this repository read what they need from secrets, which
-GitHub masks in the public run logs. That covers endpoints and audiences as well as credentials.
-Uploaded artifacts are not masked, so these workflows upload none.
-
-The test workflows gate on those secrets: absent secrets skip the job rather than fail it, so a
-fork or a fresh clone stays green without pretending to have run anything. A skipped job finishes
-in seconds, which is the tell.
-
-| Workflow | Needs | Absent |
-| --- | --- | --- |
-| `ci.yml` | nothing | — |
-| `claude.yml`, `claude-code-review.yml` | `CLAUDE_CODE_OAUTH_TOKEN` | job fails — no gate |
-| `e2e-managed-agents.yml` | an organization token that can read the engine source | job skips |
-| `integration.yml` | `ORCA_TEST_API_KEY` and `ORCA_TEST_BASE_URL` | job skips; only one fails |
-| `release.yml` | Actions PR creation permission; npm Trusted Publisher and GitHub environment `npm` | release preparation or publication fails |
-
-Maintainers set repository secrets under **Settings → Secrets and variables → Actions**. The
-end-to-end workflow rejects all pull requests and non-`main` dispatches before reading secrets.
-The separate integration workflow never runs on pull requests from forks, which get no secrets.
-
-Releases use Release Please and npm OIDC rather than a stored npm token. Maintainers must complete
-the setup in [RELEASING.md](RELEASING.md) before merging the first release PR. Release Please PRs
-created with `GITHUB_TOKEN` do not automatically trigger PR CI; validate the exact release PR commit
-before merging (see the release guide).
+Pull requests targeting `main` and pushes to `main` run lint, unit tests and package builds
+with read-only repository access. Run live integration and full-stack tests separately on a
+trusted deployment. See [RELEASING.md](RELEASING.md) for package verification.
 
 ## Code style
 
@@ -138,9 +115,8 @@ Start the subject with a [Conventional Commits](https://www.conventionalcommits.
 mood. Then explain why the change is needed, if that isn't obvious. Pull requests are squash-merged,
 so the pull request title becomes the commit subject on `main`: give it the same form.
 
-Release Please uses these commits to maintain a release PR and changelog. `fix:` increments the
-patch version and `feat:` the minor; before 1.0, breaking changes also increment the minor. Merging
-the release PR publishes to npmjs.org; merging an ordinary feature PR does not publish immediately.
+The release configuration treats `fix:` as a patch and `feat:` as a minor change. Before 1.0,
+breaking changes also increment the minor version.
 
 ### Say when AI helped
 
