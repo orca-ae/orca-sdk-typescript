@@ -1,6 +1,7 @@
 // Copyright The Orca Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -13,6 +14,12 @@ describe('publishing a release', () => {
   let fetchMetadata: jest.Mock;
   let run: jest.Mock;
   let log: jest.Mock;
+  const integrity = 'sha512-' + createHash('sha512').update('packed bytes').digest('base64');
+
+  function pack(_command: string, args: string[]) {
+    fs.writeFileSync(path.join(args[4]!, 'sdk.tgz'), 'packed bytes');
+    return JSON.stringify([{ filename: 'sdk.tgz', integrity }]);
+  }
   const pkg = {
     name: '@runorca/orca-sdk',
     version: '0.2.2',
@@ -35,7 +42,7 @@ describe('publishing a release', () => {
     write('dist/package.json', pkg);
     write('.release-please-manifest.json', { '.': pkg.version });
     fetchMetadata = jest.fn().mockResolvedValue(new Response(null, { status: 404 }));
-    run = jest.fn().mockReturnValue(JSON.stringify([{ filename: 'sdk.tgz', integrity: 'sha512-matching' }]));
+    run = jest.fn().mockImplementationOnce(pack);
     log = jest.fn();
   });
 
@@ -51,9 +58,16 @@ describe('publishing a release', () => {
       expect.any(String),
     ]);
     expect(run.mock.calls[0][2].cwd).toBe(path.join(root, 'dist'));
-    expect(run.mock.calls[1][1]).toEqual([
+    const tarball = path.join(run.mock.calls[0][1][4], 'sdk.tgz');
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenNthCalledWith(2, './scripts/test-packed-tls', [tarball], {
+      cwd: root,
+      stdio: 'inherit',
+    });
+    expect(run.mock.calls[2][0]).toBe('npm');
+    expect(run.mock.calls[2][1]).toEqual([
       'publish',
-      expect.stringContaining('sdk.tgz'),
+      tarball,
       '--access',
       'public',
       '--provenance',
@@ -70,10 +84,24 @@ describe('publishing a release', () => {
     expect(fs.existsSync(run.mock.calls[0][1][4])).toBe(false);
   });
 
+  it('stops before publication and cleans up when TLS qualification fails', async () => {
+    run.mockImplementationOnce(() => {
+      throw new Error('TLS failed');
+    });
+    await expect(publish()).rejects.toThrow('TLS failed');
+    expect(run.mock.calls[1][0]).toBe('./scripts/test-packed-tls');
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(fs.existsSync(run.mock.calls[0][1][4])).toBe(false);
+  });
+
+  it('refuses to upload a tarball replaced during qualification', async () => {
+    run.mockImplementationOnce((_command, [tarball]) => fs.writeFileSync(tarball, 'changed'));
+    await expect(publish()).rejects.toThrow(/integrity/);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('skips an identical published version without changing latest', async () => {
-    fetchMetadata.mockResolvedValueOnce(
-      Response.json({ version: pkg.version, dist: { integrity: 'sha512-matching' } }),
-    );
+    fetchMetadata.mockResolvedValueOnce(Response.json({ version: pkg.version, dist: { integrity } }));
     await expect(publish()).resolves.toBe('already-published');
     expect(run).toHaveBeenCalledTimes(1);
     expect(fetchMetadata).toHaveBeenCalledTimes(1);
@@ -172,12 +200,11 @@ describe('publishing a release', () => {
   });
 
   it('propagates publish failure and removes the temporary tarball directory', async () => {
-    run
-      .mockImplementationOnce(() => JSON.stringify([{ filename: 'sdk.tgz', integrity: 'sha512-matching' }]))
-      .mockImplementationOnce(() => {
-        throw new Error('publish denied');
-      });
+    run.mockReturnValueOnce(undefined).mockImplementationOnce(() => {
+      throw new Error('publish denied');
+    });
     await expect(publish()).rejects.toThrow('publish denied');
+    expect(run.mock.calls[2][1][0]).toBe('publish');
     expect(fs.existsSync(run.mock.calls[0][1][4])).toBe(false);
   });
 });

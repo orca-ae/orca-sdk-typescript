@@ -9,6 +9,43 @@ Check the package name, version and contents of the tarball built from `dist/`.
 Use the approved trusted publisher and verify provenance. Never overwrite a published
 version or store an npm token in this repository.
 
+## Verify the release tarball
+
+Use Node.js 24 with OpenSSL 3.5+ and Go 1.25+ for release qualification.
+CI checks its own build. Each publisher must run `./scripts/test-packed-tls "$tarball"`
+on the final archive before upload. Stop on failure and publish the same file without
+rebuilding or repacking. Run the check without publishing credentials.
+
+For trusted publishing, `scripts/utils/publish-release.cjs` checks the release tag
+and manifest, packs once, runs the suite and rechecks the SHA-512 integrity before
+publishing with provenance. A retry skips an existing version with matching integrity
+and refuses different contents. A separate publisher must perform the same checks
+on its own artifact and verify the digest at handoff.
+
+## First publication with interactive authentication
+
+Only use this procedure if npm requires an initial publication before trusted publishing
+can be configured. From the reviewed tag, complete the checks and build above, then run
+the entire block from the repository root. This one-time upload has no CI provenance.
+
+```sh
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  name=$(cd dist && npm pack --ignore-scripts --silent --pack-destination "$tmp")
+  tarball="$tmp/$name"
+  shasum -a 512 "$tarball" > "$tmp/checksum"
+  ./scripts/test-packed-tls "$tarball"
+  npm login --registry=https://registry.npmjs.org/
+  shasum -a 512 -c "$tmp/checksum"
+  npm publish "$tarball" --ignore-scripts --access public --registry=https://registry.npmjs.org/
+)
+```
+
+Configure trusted publishing after this upload. Retry the release with the same tag
+to check the published integrity.
+
 ## Version source of truth
 
 `package.json` owns the package version; the old, redundant `VERSION` file is removed.

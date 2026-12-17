@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -87,11 +88,17 @@ async function publishRelease({
       }
     }
 
+    const tarball = path.join(temp, packed.filename);
+    run('./scripts/test-packed-tls', [tarball], { cwd: root, stdio: 'inherit' });
+    const digest = createHash('sha512').update(fs.readFileSync(tarball)).digest('base64');
+    if ('sha512-' + digest !== packed.integrity) {
+      throw new Error('Tarball integrity changed during TLS qualification');
+    }
     run(
       'npm',
       [
         'publish',
-        path.join(temp, packed.filename),
+        tarball,
         '--access',
         'public',
         '--provenance',

@@ -12,6 +12,8 @@
 
 ### Fixed
 
+- Check the npm tarball with the TLS suite before publishing it and verify its integrity again after the test.
+
 - Restrict credential-bearing Managed Agents E2E to trusted `main` revisions; pull requests retain secretless lint, unit tests and builds. Disable E2E package-cache restoration and persistent checkout credentials.
 
 - Correct the public npm package scope to `@runorca/orca-sdk`. Installation commands, imports, build checks, and release validation now target the npm organization `runorca`; the GitHub repository and Trusted Publisher owner remain `orca-ae`.
