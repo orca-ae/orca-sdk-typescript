@@ -1,32 +1,41 @@
 # Releasing
 
-Maintainers coordinate publication of `@runorca/orca-sdk` to npm separately.
-CI checks the package without registry credentials. Reproduce the checks locally
-with `yarn install --frozen-lockfile`, `yarn lint`, `yarn test` and `yarn build`.
+Releases are built, signed and published by StreamNative's release pipeline,
+[streamnative/oss-release](https://github.com/streamnative/oss-release) (SNIP-198). This
+repository holds no registry credentials and runs no release workflow. npm accepts
+`@runorca/orca-sdk` only from that pipeline, through Trusted Publishing.
 
-Before publishing, verify the protected tag points to the reviewed commit on `main`.
-Check the package name, version and contents of the tarball built from `dist/`.
-Use the approved trusted publisher and verify provenance. Never overwrite a published
-version or store an npm token in this repository.
+## Cutting a release
+
+1. Pick the next version from the Conventional Commits merged since the last release. Use
+   `vX.Y.Z` for a release, which becomes npm's `latest`, or `vX.Y.Z-rc.N` for a release
+   candidate, which goes to dist-tag `next`.
+2. Push an annotated tag on a reviewed commit on `main`. Don't bump `package.json` first: the
+   pipeline sets the released version from the tag, and `scripts/build` regenerates
+   `src/version.ts` from it. Nothing else changes.
+3. Start the `release orca-ae/orca-sdk-typescript` workflow in oss-release with the tag.
+
+The pipeline builds the package from the tagged commit with `yarn install --frozen-lockfile`,
+`yarn build` and `npm pack` in `dist/`, with no credentials. It checks that the tarball's
+`package.json` and copied files are that commit's, then scans the runtime dependencies locked
+in `yarn.lock`. It signs the checksums file with SLSA provenance and publishes the GitHub
+Release. Last, it publishes the same tarball to npm. [Verify open source releases][verify]
+explains how to check a release's signature. npm shows no provenance badge, because the
+pipeline repository is private; the signature and provenance on the GitHub Release replace it.
+
+A version is published once. npm never takes a version twice, so a broken release is fixed by
+the next version.
+
+Reproduce the checks locally with `yarn install --frozen-lockfile`, `yarn lint`, `yarn test`
+and `yarn build`.
 
 ## Version source of truth
 
-`package.json` owns the package version; the old, redundant `VERSION` file is removed.
-`src/version.ts` is generated from it by `scripts/utils/sync-version.cjs`, and carries a
-`x-release-please-version` annotation so the release PR commits the matching SDK version too.
-Do not hand-edit either version. Both CommonJS and ESM exports and request headers must agree with
-`dist/package.json`. The publish script additionally checks the release tag and manifest.
+`package.json` owns the package version. `src/version.ts` is generated from it by
+`scripts/utils/sync-version.cjs`; don't edit it by hand. Both CommonJS and ESM exports and
+request headers must agree with `dist/package.json`.
 
-The manifest starts at `0.0.0`, Release Please's sentinel for no previous release.
-`initial-version: 0.2.2` selects the first release without pretending an earlier tag exists.
-After that, Release Please updates the manifest and computes versions from new commits;
-`initial-version` does not pin subsequent releases. Confirm the proposed package version is unused
-on npmjs.org before merging each release PR. Existing GitHub Packages versions do not reserve
-npmjs.org versions.
-
-The existing `v0.2.2` tag targets the old npm scope. Do not retry that tag or move it to apply the
-scope correction. Merge the correction and use the next release tag containing
-`package.json` name `@runorca/orca-sdk` (for example `v0.2.3` for a patch-only release).
+[verify]: https://docs.streamnative.io/cloud/security/verify-open-source-releases
 
 ## Installing the package
 
