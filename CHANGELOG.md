@@ -2,11 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- Verify TLS 1.3 hybrid key exchange and classical fallback with the built SDK and Node 24 fetch.
+
 ### Changed
 
 - Releases now use Release Please: conventional commits update a release PR, and merging it builds and publishes the tagged SDK publicly to npmjs.org using Trusted Publishing. The scheduled RC and manual promotion workflows are replaced by a single release workflow with explicit publication retries. `package.json` is the version source of truth; the redundant `VERSION` file is removed.
 
 ### Fixed
+
+- Require all packed SDK handshake tests to pass without publishing credentials. Verify the release tag and SHA-512 digest in a separate publishing job.
 
 - Restrict credential-bearing Managed Agents E2E to trusted `main` revisions; pull requests retain secretless lint, unit tests and builds. Disable E2E package-cache restoration and persistent checkout credentials.
 

@@ -45,10 +45,39 @@ jobs:
       - run: yarn install --frozen-lockfile
       - run: yarn test
 
+  tls:
+    name: TLS 1.3 (Node 24 fetch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - run: yarn install --frozen-lockfile
+      - run: yarn build
+      - run: go test -count=1 -v tests/tls/handshake_test.go
+      - name: Verify the packed SDK
+        run: |
+          tarball=$(cd dist && npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP")
+          ./scripts/test-packed-tls "$RUNNER_TEMP/$tarball"
+
   build:
+    # Fail the required build check if TLS failed or was skipped.
+    needs: tls
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Require successful TLS qualification
+        if: needs.tls.result != 'success'
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
