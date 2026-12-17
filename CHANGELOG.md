@@ -12,7 +12,7 @@
 
 ### Fixed
 
-- Check the npm tarball with the TLS suite before publishing it and verify its integrity again after the test.
+- Require all packed SDK handshake tests to pass without publishing credentials. Verify the release tag and SHA-512 digest in a separate publishing job.
 
 - Restrict credential-bearing Managed Agents E2E to trusted `main` revisions; pull requests retain secretless lint, unit tests and builds. Disable E2E package-cache restoration and persistent checkout credentials.
 

@@ -6,13 +6,15 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-const { publishRelease } = require('../../scripts/utils/publish-release.cjs');
+const { qualifyRelease, publishRelease } = require('../../scripts/utils/publish-release.cjs');
 const REGISTRY = 'https://registry.npmjs.org/';
 
 describe('publishing a release', () => {
   let root: string;
   let fetchMetadata: jest.Mock;
   let run: jest.Mock;
+  let upload: jest.Mock;
+  let artifact: string;
   let log: jest.Mock;
   const integrity = 'sha512-' + createHash('sha512').update('packed bytes').digest('base64');
 
@@ -31,8 +33,16 @@ describe('publishing a release', () => {
     fs.writeFileSync(path.join(root, file), JSON.stringify(value));
   }
 
-  function publish(tag = 'v0.2.2') {
-    return publishRelease({ root, tag, fetchMetadata, run, log });
+  function qualify(tag = 'v0.2.2'): string {
+    return qualifyRelease({ root, tag, tarball: artifact, run });
+  }
+
+  function publishArtifact(qualification: string, tag = 'v0.2.2') {
+    return publishRelease({ root, tag, tarball: artifact, qualification, fetchMetadata, run: upload, log });
+  }
+
+  async function publish(tag = 'v0.2.2') {
+    return publishArtifact(qualify(tag), tag);
   }
 
   beforeEach(() => {
@@ -43,13 +53,26 @@ describe('publishing a release', () => {
     write('.release-please-manifest.json', { '.': pkg.version });
     fetchMetadata = jest.fn().mockResolvedValue(new Response(null, { status: 404 }));
     run = jest.fn().mockImplementationOnce(pack);
+    upload = jest.fn();
+    artifact = path.join(root, 'qualified.tgz');
+    jest.replaceProperty(process, 'env', {});
     log = jest.fn();
   });
 
-  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
 
   it('packs dist and publishes the checked tarball publicly with provenance', async () => {
-    await expect(publish()).resolves.toBe('published');
+    upload.mockImplementationOnce((_cmd, args) => {
+      expect(fs.readFileSync(args[1], 'utf8')).toBe('packed bytes');
+    });
+    const qualification = qualify();
+    expect(qualification).toBe('v0.2.2:' + integrity);
+    expect(fs.readFileSync(artifact, 'utf8')).toBe('packed bytes');
+    fs.rmSync(path.join(root, 'dist'), { recursive: true });
+    await expect(publishArtifact(qualification)).resolves.toBe('published');
     expect(run.mock.calls[0][1]).toEqual([
       'pack',
       '--json',
@@ -59,15 +82,16 @@ describe('publishing a release', () => {
     ]);
     expect(run.mock.calls[0][2].cwd).toBe(path.join(root, 'dist'));
     const tarball = path.join(run.mock.calls[0][1][4], 'sdk.tgz');
-    expect(run).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenCalledTimes(2);
     expect(run).toHaveBeenNthCalledWith(2, './scripts/test-packed-tls', [tarball], {
       cwd: root,
-      stdio: 'inherit',
+      stdio: ['ignore', 2, 2],
     });
-    expect(run.mock.calls[2][0]).toBe('npm');
-    expect(run.mock.calls[2][1]).toEqual([
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls[0][0]).toBe('npm');
+    expect(upload.mock.calls[0][1]).toEqual([
       'publish',
-      tarball,
+      path.join(upload.mock.calls[0][2].cwd, 'sdk.tgz'),
       '--access',
       'public',
       '--provenance',
@@ -90,6 +114,8 @@ describe('publishing a release', () => {
     });
     await expect(publish()).rejects.toThrow('TLS failed');
     expect(run.mock.calls[1][0]).toBe('./scripts/test-packed-tls');
+    expect(fs.existsSync(artifact)).toBe(false);
+    expect(upload).not.toHaveBeenCalled();
     expect(run).toHaveBeenCalledTimes(2);
     expect(fs.existsSync(run.mock.calls[0][1][4])).toBe(false);
   });
@@ -98,12 +124,54 @@ describe('publishing a release', () => {
     run.mockImplementationOnce((_command, [tarball]) => fs.writeFileSync(tarball, 'changed'));
     await expect(publish()).rejects.toThrow(/integrity/);
     expect(run).toHaveBeenCalledTimes(2);
+    expect(fs.existsSync(artifact)).toBe(false);
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it.each(['NODE_AUTH_TOKEN', 'NPM_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL'])(
+    'refuses to run qualification with %s available',
+    (key) => {
+      process.env[key] = 'present';
+      expect(() => qualify()).toThrow(/credentials/);
+      expect(run).not.toHaveBeenCalled();
+      expect(fs.existsSync(artifact)).toBe(false);
+    },
+  );
+
+  it.each(['', 'v0.2.1:' + integrity, 'v0.2.2:sha512-other'])(
+    'refuses missing or invalid job output %j before contacting npm',
+    async (value) => {
+      qualify();
+      await expect(publishArtifact(value)).rejects.toThrow(/qualification/);
+      expect(fetchMetadata).not.toHaveBeenCalled();
+      expect(upload).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects tampering between jobs', async () => {
+    const qualification = qualify();
+    fs.appendFileSync(artifact, 'replacement');
+    await expect(publishArtifact(qualification)).rejects.toThrow(/integrity/);
+    expect(fetchMetadata).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('uses the verified bytes even when the download changes during registry lookup', async () => {
+    fetchMetadata.mockImplementationOnce(async () => {
+      fs.writeFileSync(artifact, 'replacement');
+      return new Response(null, { status: 404 });
+    });
+    upload.mockImplementationOnce((_cmd, args) => {
+      expect(fs.readFileSync(args[1], 'utf8')).toBe('packed bytes');
+    });
+    await expect(publish()).resolves.toBe('published');
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it('skips an identical published version without changing latest', async () => {
     fetchMetadata.mockResolvedValueOnce(Response.json({ version: pkg.version, dist: { integrity } }));
     await expect(publish()).resolves.toBe('already-published');
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(upload).not.toHaveBeenCalled();
     expect(fetchMetadata).toHaveBeenCalledTimes(1);
   });
 
@@ -112,19 +180,19 @@ describe('publishing a release', () => {
       Response.json({ version: pkg.version, dist: { integrity: 'sha512-other' } }),
     );
     await expect(publish()).rejects.toThrow(/integrity/);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it.each([401, 403, 429, 500])('does not treat HTTP %s as unpublished', async (status) => {
     fetchMetadata.mockResolvedValueOnce(new Response(null, { status }));
     await expect(publish()).rejects.toThrow(String(status));
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it('fails closed on network errors', async () => {
     fetchMetadata.mockRejectedValueOnce(new Error('network failure'));
     await expect(publish()).rejects.toThrow('network failure');
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it('refuses to move latest backwards when retrying an old release', async () => {
@@ -132,7 +200,7 @@ describe('publishing a release', () => {
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(Response.json({ version: '0.3.0' }));
     await expect(publish()).rejects.toThrow(/latest/);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it('compares versions numerically before advancing latest', async () => {
@@ -150,7 +218,7 @@ describe('publishing a release', () => {
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(Response.json({ version: '0.3.0-rc1' }));
     await expect(publish()).rejects.toThrow(/latest/);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it.each(['main', 'v0.2.2-rc1', 'v00.2.2', 'v0.2.3', '', 'v0.2.2' + String.fromCharCode(10)])(
@@ -200,11 +268,12 @@ describe('publishing a release', () => {
   });
 
   it('propagates publish failure and removes the temporary tarball directory', async () => {
-    run.mockReturnValueOnce(undefined).mockImplementationOnce(() => {
+    upload.mockImplementationOnce(() => {
       throw new Error('publish denied');
     });
     await expect(publish()).rejects.toThrow('publish denied');
-    expect(run.mock.calls[2][1][0]).toBe('publish');
+    expect(upload.mock.calls[0][1][0]).toBe('publish');
+    expect(fs.existsSync(upload.mock.calls[0][2].cwd)).toBe(false);
     expect(fs.existsSync(run.mock.calls[0][1][4])).toBe(false);
   });
 });

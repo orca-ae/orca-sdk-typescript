@@ -16,11 +16,39 @@ CI checks its own build. Each publisher must run `./scripts/test-packed-tls "$ta
 on the final archive before upload. Stop on failure and publish the same file without
 rebuilding or repacking. Run the check without publishing credentials.
 
-For trusted publishing, `scripts/utils/publish-release.cjs` checks the release tag
-and manifest, packs once, runs the suite and rechecks the SHA-512 integrity before
-publishing with provenance. A retry skips an existing version with matching integrity
-and refuses different contents. A separate publisher must perform the same checks
-on its own artifact and verify the digest at handoff.
+The helper ignores Go test filters and requires a passing result for every handshake
+case. An empty, skipped or partial suite blocks publication.
+
+### Trusted publishing
+
+Run the two phases on **separate clean runners**. Use the same protected tag as
+`RELEASE_TAG` in both jobs. The build job must have no npm credentials, authenticated
+npm configuration or OIDC token permission. After building, run from the checkout root:
+
+```sh
+set -eu
+qualification=$(node scripts/utils/publish-release.cjs qualify "$RUNNER_TEMP/sdk.tgz")
+printf 'qualification=%s\n' "$qualification" >> "$GITHUB_OUTPUT"
+```
+
+The helper validates the manifest and build, packs once, runs the TLS suite and
+checks the SHA-512 digest again. Transfer only `sdk.tgz` as a build artifact. Pass
+the step output (tag and integrity) through a trusted job output to the publisher
+as `QUALIFIED_RELEASE`. Never derive this value from the downloaded artifact.
+Require the build job to succeed before granting the publisher OIDC permission.
+
+Use the reviewed helper and manifests from the protected tag on the publishing
+runner. Download the archive into a fresh directory outside the checkout. Do not
+restore the build workspace, install dependencies or run package code in this job.
+
+```sh
+node scripts/utils/publish-release.cjs publish "$RUNNER_TEMP/sdk.tgz"
+```
+
+The publisher verifies the tag and digest before contacting npm and uploads those
+bytes with provenance and lifecycle scripts disabled. A retry with the same archive
+and job output skips a matching version and refuses different contents. External
+publishers must enforce the same separation and integrity checks.
 
 ## First publication with interactive authentication
 
