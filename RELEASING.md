@@ -29,6 +29,21 @@ the next version.
 Reproduce the checks locally with `yarn install --frozen-lockfile`, `yarn lint`, `yarn test`
 and `yarn build`.
 
+## Verify the release tarball
+
+The release tarball must pass the TLS suite before it's published. `./scripts/test-packed-tls`
+unpacks a tarball outside the checkout and requires a passing result for every handshake case;
+an empty, skipped or partial suite fails. It needs Node.js 24 with OpenSSL 3.5+ and Go 1.25+,
+and no network or credentials.
+
+- CI runs it on the tarball packed from every pull request and `main` build.
+- The release pipeline runs it on the final tarball, in its credential-free build, after
+  `npm pack` and before anything is signed. The GitHub Release and npm get those same bytes;
+  nothing is rebuilt or repacked.
+
+To check a published release, run it on the tarball from the GitHub Release:
+`./scripts/test-packed-tls runorca-orca-sdk-X.Y.Z.tgz`.
+
 ## Version source of truth
 
 `package.json` owns the package version. `src/version.ts` is generated from it by

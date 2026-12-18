@@ -34,7 +34,7 @@
     "examples:quickstart": "yarn tsn examples/quickstart.ts",
     "examples:streaming-events": "yarn tsn examples/streaming-events.ts",
     "examples:upload-file": "yarn tsn examples/upload-file.ts",
-    "prepublishOnly": "echo 'to publish, run yarn build && (cd dist; yarn publish)' && exit 1"
+    "prepublishOnly": "echo 'Follow RELEASING.md to verify and publish the packed SDK.' && exit 1"
   },
   "dependencies": {},
   "devDependencies": {

@@ -80,6 +80,41 @@ const orca = new Orca({
 const orca = new Orca({ apiKey: null, baseURL: process.env.ORCA_BASE_URL });
 ```
 
+## Hybrid TLS key exchange
+
+For hybrid key exchange use **Node.js 24 or later** with OpenSSL 3.5+
+and the built-in `fetch`. Check both versions with
+`node -p 'process.version + " " + process.versions.openssl'`.
+The SDK still supports Node 20. A browser, custom `fetch`, dispatcher or
+runtime crypto policy controls its own TLS behavior. Only the local
+qualification server requires Go 1.25 or later.
+
+CI checks both the build tree and a freshly packed SDK. Use
+`./scripts/test-packed-tls /path/to/package.tgz` to check a tarball separately.
+
+Run the loopback check from a source checkout with no service credentials.
+
+```sh
+yarn install --frozen-lockfile
+yarn build
+go test -count=1 -v tests/tls/handshake_test.go
+```
+
+The test checks the negotiated TLS 1.3 group on separate agent and event
+stream connections. It expects `X25519MLKEM768` with the server's default
+groups, with both hybrid and classical groups enabled, and with only the
+hybrid group enabled. A classical-only server must negotiate `X25519`.
+Both paths must reject an untrusted CA and a mismatched host. This test
+does not qualify post-quantum certificate signatures.
+
+To qualify an Orca-managed test endpoint on a supported runtime, use
+separate connections to list agents and to stream events from an existing
+test session.
+Match each API and SSE request to the client-facing TLS log by time,
+host, path and connection ID. Require TLS 1.3 with `X25519MLKEM768` on
+every connection. Missing handshake evidence or a fallback to `X25519`
+fails qualification even if the request succeeds.
+
 ## Streaming session events
 
 ```ts
